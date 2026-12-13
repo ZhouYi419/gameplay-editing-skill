@@ -11,6 +11,7 @@ import wave
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 from media import ff, FF_LOCAL, key, local, main_guard, probe, read_json, seconds, stamp, write_new
 from review import font
+from context import context_index, regions
 
 
 def level(buf):
@@ -122,6 +123,8 @@ def main():
     ap.add_argument("--width",type=int,default=448)
     ap.add_argument("--stride",type=int,default=5,help="拼图每隔多少张取一张")
     ap.add_argument("--crop",help="x,y,w,h 仅用于看局部")
+    ap.add_argument("--watch",action="append",default=[],metavar="X,Y,W,H",
+                    help="按源像素追踪字幕或选项区域的变化，可重复指定，复用已有全景扫描")
     a = ap.parse_args()
     src = local(a.source)
     info = probe(src)
@@ -144,6 +147,7 @@ def main():
         if (min(x,y)<0 or min(w,h)<8 or h/w>4 or x+w>info["width"] or y+h>info["height"]
                 or any(n%2 for n in crop)):
             raise ValueError("裁切必须在原图中，使用偶数像素坐标，避免过窄")
+    watch = regions(a.watch, info, crop)
     cfg = dict(version=1,source=info["id"],start=start,end=end,rate=a.rate,chunk=a.chunk,
                audio=None if track<0 else track,width=a.width,stride=a.stride,crop=crop)
     root = a.folder.resolve()
@@ -188,6 +192,8 @@ def main():
             raise ValueError("索引与原有摘要不一致")
     else:
         write_new(root/"scan.json",summary)
+    context = context_index(root,cfg,info,log,watch)
+    print(f"低变化区间与局部变化 · {context.name}（仅为复看线索）")
 
 
 if __name__ == "__main__":

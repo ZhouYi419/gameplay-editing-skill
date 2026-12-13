@@ -1,6 +1,6 @@
 # 游戏实况选片与剪辑
 
-`$edit-gameplay` 是一个给 Codex 用的游戏视频剪辑 Skill。它从长录像里找出值得看的操作、失误、意外和小动作，剪掉重复的等待，保留游戏原声和重要剧情。每集按实际游玩进度自然收尾，不设固定时长。
+`$edit-gameplay` 是一个给 Codex 用的游戏视频剪辑 Skill。它按每段内容选择剪法。一整集可以只有对话、调查和艰难的决定，也可以围绕探索、建造、解谜、挑战或多人对局。沿游玩顺序保留关键剧情、自然笑点和游戏原声，按章节和实际内容分集，不设固定时长。
 
 ## 安装
 
@@ -14,14 +14,16 @@
 
 > 用 $edit-gameplay 看这批录像。先挑出值得看的地方，给我源时间码和回看片段。
 
-> 用 $edit-gameplay 剪一版原声实况。保留有趣的小动作和重要对白，把重复跑图剪短，检查转场后导出。
+> 用 $edit-gameplay 把这批单机录像接着剪成下一 P。让我看懂角色为什么改口、最后选了什么。赶路途中有对话就留，重复战斗可以缩短。
+
+> 用 $edit-gameplay 剪这局。保留有意思的小动作、失误和漂亮的配合，检查转场和原声后导出。
 
 > 用 $edit-gameplay 接着上次的工程剪。第二段开头有点跳，把上一段的声音多留一点。
 
-脚本分段抽帧并给出回看线索，Codex 结合上下文和原声判断取舍。短促的表情、提示和动作需要回到原片核对。工程使用可编辑的 JSON 时间线，支持分段缓存、续剪和不同版本的同一时刻对照。
+脚本分段抽帧，列出低变化区间和局部画面变化，方便复查静态对白或选项。它不做文字识别或语音转写，取舍由 Codex 结合原片上下文判断。可在 JSON 时间线中用 `protect` 保住已核实的关键问答、阅读和反应。工程支持分段缓存、跨集续剪和不同版本的同一时刻对照。剧情或解谜的首次回看可用 `--spoiler-free` 隐藏后续片段的缩略图、片段名和剪辑理由。
 
 原片、缓存和成片请保存在独立的本地工程目录。当前流程止于原声成片验收，不包含解说文案或配音。
 
 ## 详细说明
 
-[Skill 入口](edit-gameplay/SKILL.md) · [选片判断](edit-gameplay/references/selection.md) · [转场与原声](edit-gameplay/references/transitions.md) · [本地工具与时间线](edit-gameplay/references/local.md) · [分集与续剪](edit-gameplay/references/continuity.md)
+[Skill 入口](edit-gameplay/SKILL.md) · [选片判断](edit-gameplay/references/selection.md) · [剧情与选择](edit-gameplay/references/story.md) · [转场与原声](edit-gameplay/references/transitions.md) · [本地工具与时间线](edit-gameplay/references/local.md) · [分集与续剪](edit-gameplay/references/continuity.md)

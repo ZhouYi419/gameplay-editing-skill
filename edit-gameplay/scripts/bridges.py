@@ -70,6 +70,9 @@ def check_joins(plan, edits):
         if a+b >= live or s["fade_in"]+s["fade_out"] >= round(live*48000/fps):
             raise ValueError(f"{s['id']} 转场超过镜头长度")
         s["wav_len"]=s["samples"]+s["pre"]+s["post"]
+        active = s["wav_len"] - round(s["hold"]*48000/fps)
+        s["audio_start_fade"] = s["fade_in"] or min(384, active//4)
+        s["audio_end_fade"] = s["fade_out"] or min(5760 if s["hold"] else 480, active//3)
 
 
 def zoom(source, fit, s, plan, src):

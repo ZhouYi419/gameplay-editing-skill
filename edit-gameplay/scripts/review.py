@@ -34,6 +34,31 @@ def frame_selection(indices):
     return "+".join(terms)
 
 
+def keep_rows(start, stop, fps):
+    """Retain both boundaries and sample the interior at most one second apart."""
+    span = stop - start - 1
+    rows = 1 + (max(0, span - 3*fps) + 6*fps - 1) // (6*fps)
+    steps = rows*6 - 3
+    points = [start-1] + [start + round(span*i/steps) for i in range(steps+1)] + [stop]
+    for pos in range(0, len(points), 6):
+        yield points[pos:pos+6]
+
+
+def sheet_frames(movie, batch, fps, w, h):
+    # Checked renders are constant-fps. Seek to a whole second before the first sample.
+    indices = sorted({x for row in batch for x in row["frames"]})
+    seek = max(0, indices[0]//fps - 1)
+    sel = frame_selection([idx-seek*fps for idx in indices])
+    stream = ff(["-ss",seek,"-threads","6",*FF_LOCAL,"-i",movie,"-map","0:v:0","-an","-vf",
+        f"select='{sel}',scale={w}:{h}:flags=area", "-fps_mode","passthrough",
+        "-frames:v",len(indices),"-f","rawvideo","-pix_fmt","rgb24","-"]).stdout
+    size = w*h*3
+    if len(stream) != len(indices)*size:
+        raise ValueError("未取得全部效果边界帧")
+    return {idx:Image.frombytes("RGB",(w,h),stream[j*size:(j+1)*size])
+            for j,idx in enumerate(indices)}
+
+
 def effect_sheets(movie, folder, report, timeline, meta, overrides):
     """Review the start, middle and end of every risky visual change at native frame positions."""
     from timeline import parse, cue_sheet
@@ -50,6 +75,11 @@ def effect_sheets(movie, folder, report, timeline, meta, overrides):
         checks.append({"label":name,"start":start,"end":end,"frames":frames})
     for i,s in enumerate(plan["shots"]):
         at = s["at"]
+        for keep in s.get("protected", []):
+            a = round(seconds(keep["at"])*fps)
+            b = max(a+1,round(seconds(keep["until"])*fps))
+            for row in keep_rows(a,b,fps):
+                add(f"{i+1:02d} keep",a,b,row)
         if s["enter"]:
             kind, half, *_ = s["enter"]
             if half:
@@ -67,27 +97,16 @@ def effect_sheets(movie, folder, report, timeline, meta, overrides):
             b=at+s["frames"]
             a=b-s["hold"]
             add(f"{i+1:02d} end",a,b,[a-2,a-1,a,b-s["fade"],b-max(1,s["fade"]//2),b-1])
+    checks.sort(key=lambda row:row["frames"][0])
     write_new(folder/"effects.json",{"fps":fps,"rows":checks})
     if not checks:
         return
-    # One sequential decode to avoid hundreds of repeated seeks. Use the actual output frame numbers.
-    indices=sorted({x for row in checks for x in row["frames"]})
+    # Bound memory for long conversations. Each batch holds at most 576 thumbnails.
     w,h=208,max(2,round(208*meta["height"]/meta["width"]))
-    images={}
-    for step in range(0,len(indices),800):
-        part=indices[step:step+800]
-        # Keep individual expression depth under FFmpeg's parser limit.
-        sel=frame_selection(part)
-        stream=ff(["-threads","6",*FF_LOCAL,"-i",movie,"-map","0:v:0","-an","-vf",
-            f"select='{sel}',scale={w}:{h}:flags=area", "-fps_mode","passthrough",
-            "-frames:v",len(part),"-f","rawvideo","-pix_fmt","rgb24","-"]).stdout
-        size=w*h*3
-        if len(stream)!=len(part)*size:
-            raise ValueError("未取得全部效果边界帧")
-        for j,idx in enumerate(part):
-            images[idx]=Image.frombytes("RGB",(w,h),stream[j*size:(j+1)*size])
     face=font(12)
     for i in range(0,len(checks),6):
+        if i%96 == 0:
+            images=sheet_frames(movie, checks[i:i+96], fps, w, h)
         group=checks[i:i+6]
         image=Image.new("RGB",((w+3)*6,(h+20)*len(group)), "#11151d")
         draw=ImageDraw.Draw(image)
@@ -98,7 +117,7 @@ def effect_sheets(movie, folder, report, timeline, meta, overrides):
                 text=row["label"] if k==0 else stamp(f/fps)
                 draw.text((x+3,y+h+1),text,font=face,fill="#ffcd71" if k==0 else "#99e9cf")
         image.save(folder/f"effects-{i//6+1:03d}.jpg",quality=91)
-    print(f"检查 {len(checks)} 处效果，取得 {len(indices)} 个独立帧",flush=True)
+    print(f"已生成 {len(checks)} 行保护区间与效果抽查图",flush=True)
 
 
 def main():
@@ -106,7 +125,7 @@ def main():
     p.add_argument("movie", type=Path)
     p.add_argument("folder", type=Path)
     p.add_argument("--wing", type=float, default=2.0)
-    p.add_argument("--timeline",type=Path,help="另查转场、局部放大、定格和片尾的实际帧")
+    p.add_argument("--timeline",type=Path,help="另查保护区间、转场、局部放大、定格和片尾的实际帧")
     p.add_argument("--source", action="append", default=[], help="素材改位置时传 A=本地路径")
     a = p.parse_args()
     m = probe(a.movie)

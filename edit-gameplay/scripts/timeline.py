@@ -32,7 +32,7 @@ def parse(path, overrides=None):
     for k, item in doc["sources"].items():
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", k):
             raise ValueError(f"无效素材编号 {k}")
-        allowed(item, "file id audio safe", k)
+        allowed(item, "file id audio safe protect", k)
         raw = str(overrides.get(k, item["file"]))
         if raw.startswith(("\\\\", "//")) or "://" in raw:
             raise ValueError("不支持网络输入")
@@ -110,7 +110,53 @@ def parse(path, overrides=None):
                 height=h, frames=pos, gain=gain)
     from bridges import check_joins
     check_joins(plan,doc["shots"])
+    check_protected(plan, doc["sources"])
     return plan
+
+
+def check_protected(plan, sources):
+    """Declared moments must survive as continuous, unobscured intervals in this edit."""
+    fps = plan["fps"]
+    for ident, spec in sources.items():
+        ranges = spec.get("protect", [])
+        if not isinstance(ranges, list):
+            raise ValueError(f"{ident} 的 protect 应为区间列表")
+        src = plan["sources"][ident]
+        for item in ranges:
+            allowed(item, "in out why", f"{ident} 的保护区间")
+            why = label(item["why"])
+            a, b = (seconds(item[k]) for k in ("in","out"))
+            if not src["lo"] <= a < b <= src["hi"]:
+                raise ValueError(f"{ident} 保护区间为空或越界 · {why}")
+            reason = "被删、截短或拆开"
+            for s in plan["shots"]:
+                if s["src"] != ident or s["replay"]:
+                    continue
+                first, stop = s["first"]/fps, s["stop"]/fps
+                if first > a+1e-8 or stop < b-1e-8:
+                    continue
+                left = (s["enter"][1] if s["enter"] else 0)/fps
+                right = (s["leave"][1] if s["leave"] else 0)/fps
+                if src["track"] is not None:
+                    left = max(left, (s["audio_start_fade"]-s["pre"])/48000)
+                    right = max(right, (s["audio_end_fade"]-s["post"])/48000)
+                if a < first+left-1e-8 or b > stop-right+1e-8:
+                    reason = "与转场或声音淡化重叠，请留出余量"
+                    continue
+                if s["lock"] and b > first+s["lock"]/fps+1e-8:
+                    reason = "被定格遮住"
+                    continue
+                if any(first+u/fps < b-1e-8 and first+v/fps > a+1e-8
+                       for u,v,*_ in s["zooms"]+s["details"]):
+                    reason = "与局部放大重叠"
+                    continue
+                shift = (s["at"]-s["first"])/fps
+                s.setdefault("protected", []).append({
+                    "source_in":stamp(a), "source_out":stamp(b),
+                    "at":stamp(a+shift), "until":stamp(b+shift), "why":why})
+                break
+            else:
+                raise ValueError(f"{ident} {stamp(a)}–{stamp(b)} 保护区间{reason} · {why}")
 
 
 def cue_sheet(plan):
@@ -121,4 +167,6 @@ def cue_sheet(plan):
             "source_in": stamp(s["first"]/fps), "source_out": stamp(s["stop"]/fps),
             "at": stamp(s["at"]/fps), "until": stamp((s["at"]+s["frames"])/fps),
             "why": s["why"], "replay": s["replay"]})
+        if s.get("protected"):
+            rows[-1]["protected"] = s["protected"]
     return rows

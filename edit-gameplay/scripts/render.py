@@ -45,8 +45,7 @@ def graph(plan, src, s):
         skip = round(head*48000/fps)-s["pre"]
         a = (f"[0:a:{src['track']}]aresample=48000:async=1:first_pts=0,"
              f"aformat=sample_fmts=s16:channel_layouts=stereo,atrim=start_sample={skip},asetpts=PTS-STARTPTS,")
-    fin = s["fade_in"] or min(384, active//4)
-    fout = s["fade_out"] or min(5760 if s["hold"] else 480, active//3)
+    fin, fout = s["audio_start_fade"], s["audio_end_fade"]
     a += (f"atrim=end_sample={active},apad=whole_len={samples},atrim=end_sample={samples},"
           f"afade=t=in:ss=0:ns={fin}:curve=qsin,afade=t=out:ss={active-fout}:ns={fout}:curve=qsin[outa]")
     return inputs, v + ";" + a
