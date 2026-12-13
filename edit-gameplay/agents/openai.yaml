@@ -1,0 +1,4 @@
+interface:
+  display_name: "游戏实况选片与剪辑"
+  short_description: "从长录像里找出真有意思的画面，剪掉重复，把动作、位置和原声接顺。"
+  default_prompt: "用 $edit-gameplay 剪这批游戏录像。找出精彩操作和有意思的小动作，保留重要对白，处理好转场，检查完成后交付原声成片。"

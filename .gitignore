@@ -1,0 +1,26 @@
+# Local projects, previews and render caches
+/work/
+/outputs/
+.gameplay-cache/
+*.check.json
+*.mkv
+*.mp4
+*.mov
+*.avi
+*.m4v
+*.webm
+*.m2ts
+*.flv
+*.wav
+*.pcm
+*.raw
+
+# Machine-specific runtime and Python files
+ffmpeg
+ffmpeg.exe
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.DS_Store
+Thumbs.db
