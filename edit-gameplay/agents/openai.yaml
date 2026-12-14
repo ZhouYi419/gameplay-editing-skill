@@ -1,4 +1,4 @@
 interface:
   display_name: "游戏实况选片与剪辑"
-  short_description: "跟着游玩过程剪出好看的原声实况，保留剧情、选择、探索发现和自然笑点。"
-  default_prompt: "用 $edit-gameplay 剪这批游戏录像。按每段内容决定节奏，让人跟得上剧情和选择，保留有趣的发现和操作，剪掉无变化的重复，检查转场和原声后出片。"
+  short_description: "按场景剪出有趣的原声实况，保留剧情和自然笑点，支持跨集续剪与审片返工。"
+  default_prompt: "用 $edit-gameplay 把这批录像剪成原声实况，按内容决定节奏，保留关键剧情和自然笑点，自行审片、修正剪口，交付成片并记下续剪位置。"

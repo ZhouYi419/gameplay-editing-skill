@@ -8,6 +8,7 @@ from urllib.parse import quote
 from media import load, read_json, probe, seconds, main_guard, write_new
 from review import frame
 from render import digest
+from timeline import verify_report
 
 
 def image_uri(path, at, w, h):
@@ -29,8 +30,7 @@ def number_card(number):
 def movie(path, label, marks, spoiler_free=False):
     meta = probe(path)
     report = read_json(path.with_suffix(".check.json"))
-    if digest(path) != report["sha256"] or not report["full_decode"]:
-        raise ValueError(f"检查记录未匹配 {path.name}")
+    verify_report(report, digest(path))
     seconds_total = report["seconds"]
     cuts = []
     for number, c in enumerate(report["cuts"],1):

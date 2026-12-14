@@ -24,6 +24,16 @@
 
 原片、缓存和成片请保存在独立的本地工程目录。当前流程止于原声成片验收，不包含解说文案或配音。
 
+## 配合 Codex 持续目标
+
+附上本次录像和已有工程，可以把下面这段作为持续目标。
+
+> 用 $edit-gameplay 接着剪下一 P。先看上集采用的版本，按场景决定节奏，保留玩家自己的趣味和关键情绪。粗剪后从头看一遍，哪里看不懂或听着跳就局部修改，再比较前后。交付原声成片、时间线和检查记录，记下下一集从哪里接。
+
+同一游戏沿用同一份工程记录。`series.py` 能找出跨集重复、返剪后消失的保护区间、需要重看的接缝，以及前集换版后受影响的集。单集反馈与长期偏好分开保存。脚本核对文件和位置，Codex 结合实际视听内容判断取舍。
+
+新版会校验扫描缓存并绑定导出版本。旧时间线仍可用，旧成片可以单独回看。旧版扫描缓存缺少校验值，首次复用需要重扫。工程、反馈和个人偏好请放在仓库外。
+
 ## 详细说明
 
-[Skill 入口](edit-gameplay/SKILL.md) · [选片判断](edit-gameplay/references/selection.md) · [剧情与选择](edit-gameplay/references/story.md) · [转场与原声](edit-gameplay/references/transitions.md) · [本地工具与时间线](edit-gameplay/references/local.md) · [分集与续剪](edit-gameplay/references/continuity.md)
+[Skill 入口](edit-gameplay/SKILL.md) · [选片判断](edit-gameplay/references/selection.md) · [剧情与选择](edit-gameplay/references/story.md) · [转场与原声](edit-gameplay/references/transitions.md) · [本地工具与时间线](edit-gameplay/references/local.md) · [分集与续剪](edit-gameplay/references/continuity.md) · [自主审片与返工](edit-gameplay/references/revision.md)

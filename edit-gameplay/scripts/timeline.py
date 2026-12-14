@@ -1,7 +1,9 @@
 """Read and validate an ordered, non-destructive, frame-based edit."""
 from pathlib import Path
+import hashlib
+import json
 import re
-from media import local, number, probe, read_json, seconds, stamp
+from media import key, local, number, probe, seconds, stamp
 
 
 def allowed(d, keys, context):
@@ -20,7 +22,8 @@ def label(s):
 
 def parse(path, overrides=None):
     path = Path(path).resolve()
-    doc = read_json(path)
+    document_bytes = path.read_bytes()
+    doc = json.loads(document_bytes.decode("utf-8-sig"))
     allowed(doc, "version title sources fps width height gain_db hold fade shots notes", "时间线")
     if (type(doc.get("version")) is not int or doc.get("version") != 1
         or not isinstance(doc.get("sources"),dict) or not doc.get("sources")
@@ -111,6 +114,8 @@ def parse(path, overrides=None):
     from bridges import check_joins
     check_joins(plan,doc["shots"])
     check_protected(plan, doc["sources"])
+    plan["timeline_sha256"] = hashlib.sha256(document_bytes).hexdigest()
+    plan["timeline_path"] = path
     return plan
 
 
@@ -157,6 +162,49 @@ def check_protected(plan, sources):
                 break
             else:
                 raise ValueError(f"{ident} {stamp(a)}–{stamp(b)} 保护区间{reason} · {why}")
+
+
+def binding(plan):
+    """Include resolved edits and tracks without tying source relocation to one machine."""
+    inputs = {k: [v["meta"]["id"], v["track"], v["lo"], v["hi"]]
+              for k,v in plan["sources"].items()}
+    effective = [inputs, plan["width"], plan["height"], plan["fps"], plan["gain"], plan["shots"]]
+    return {"timeline_sha256":plan["timeline_sha256"], "edit_sha256":key(effective)}
+
+
+def shot_keys(plan):
+    """Identify changed sound, visuals and handles even when shot times have not moved."""
+    keys = {}
+    for shot in plan["shots"]:
+        src = plan["sources"][shot["src"]]
+        params = {k:v for k,v in shot.items() if k not in ("at","why","name","protected")}
+        keys[shot["id"]] = key([src["meta"]["id"],src["track"],params,plan["gain"],
+                                plan["width"],plan["height"],plan["fps"]])
+    return keys
+
+
+def seal_report(report, plan):
+    report.update(binding(plan))
+    report["shot_keys"] = shot_keys(plan)
+    report["record_sha256"] = key(report)
+
+
+def verify_report(report, movie_hash, plan=None):
+    if not report.get("full_decode") or movie_hash != report["sha256"]:
+        raise ValueError("检查记录与成片不匹配，或未通过完整解码")
+    fields = ("timeline_sha256", "edit_sha256", "record_sha256")
+    if any(k in report for k in fields):
+        body = {k:v for k,v in report.items() if k != "record_sha256"}
+        if report.get("record_sha256") != key(body) or not all(report.get(k) for k in fields):
+            raise ValueError("检查记录不完整或已被改动")
+    elif plan is not None:
+        raise ValueError("旧版报告缺少时间线指纹，可不带 --timeline 单独回看。如需同版校验，请另存新版成片")
+    if plan is not None:
+        if (any(report[k] != val for k,val in binding(plan).items())
+                or shot_keys(plan) != report.get("shot_keys")
+                or cue_sheet(plan) != report["cuts"] or plan["fps"] != report["fps"]
+                or {k:v["meta"]["id"] for k,v in plan["sources"].items()} != report["sources"]):
+            raise ValueError("时间线、声轨或素材与成片不符，请选渲染时的版本")
 
 
 def cue_sheet(plan):

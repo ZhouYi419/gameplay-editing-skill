@@ -1,4 +1,5 @@
 """Locate low-motion shots and small visual updates in an existing scout pass. No OCR."""
+import uuid
 from PIL import Image, ImageChops, ImageStat
 
 from media import key, read_json, write_new
@@ -76,15 +77,31 @@ def collect(samples, rate, end, boxes):
             "watched_changes":updates[1:], "sample_gaps":gaps}
 
 
-def context_index(root, cfg, meta, blocks, watch):
+def preserve_file(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"无法保留原索引 {path}")
+    backup = path.with_name(f".old-{path.name}-{uuid.uuid4().hex}")
+    path.rename(backup)
+    print(f"保留原索引 {backup.name}",flush=True)
+
+
+def context_index(root, cfg, meta, blocks, watch, repair=False):
     """Re-read only sampled JPEGs. A different watch area reuses the same scan."""
     signature = key({"version":1,"settings":cfg,"watch":watch})
     name = f"watch-{signature[:12]}.json" if watch else "context.json"
     path = root / name
+    blocks_key = key([block["integrity"] for block in blocks])
     if path.exists():
-        if read_json(path).get("signature") != signature:
-            raise ValueError(f"回看记录不匹配，请另存工作目录 {path}")
-        return path
+        try:
+            record = read_json(path)
+            if (isinstance(record,dict) and record.get("signature") == signature
+                    and record.get("blocks_key")==blocks_key and record.pop("integrity",None)==key(record)):
+                return path
+        except (OSError,ValueError):
+            pass
+        if not repair:
+            raise ValueError(f"回看索引不匹配，核对设置后可加 --repair 重建 {path}")
+        preserve_file(path)
 
     def samples():
         for block in blocks:
@@ -100,7 +117,8 @@ def context_index(root, cfg, meta, blocks, watch):
     with Image.open(root/blocks[0]["folder"]/"f0000000.jpg") as first:
         coords = [scaled(box, first.size, meta) for box in watch]
     found = collect(samples(), cfg["rate"], cfg["end"], coords)
-    write_new(path, {"signature":signature,"source":cfg["source"],"start":cfg["start"],
-                     "end":cfg["end"], "rate":cfg["rate"],"crop":cfg["crop"],
-                     "watch":watch, "status":"sampled_only", **found})
+    record = {"signature":signature,"blocks_key":blocks_key,"source":cfg["source"],"start":cfg["start"],
+              "end":cfg["end"], "rate":cfg["rate"],"crop":cfg["crop"],
+              "watch":watch, "status":"sampled_only", **found}
+    write_new(path, {**record,"integrity":key(record)})
     return path

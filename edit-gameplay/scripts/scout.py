@@ -6,12 +6,14 @@ import math
 from pathlib import Path
 import sys
 import tempfile
+import uuid
 import wave
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 from media import ff, FF_LOCAL, key, local, main_guard, probe, read_json, seconds, stamp, write_new
+from render import digest
 from review import font
-from context import context_index, regions
+from context import context_index, preserve_file, regions
 
 
 def level(buf):
@@ -111,10 +113,42 @@ def leads(rows):
     return sorted(chosen,key=lambda r:r["at"])
 
 
+def chunk_hash(folder, index, cfg):
+    """Derive names from the job instead of trusting paths in a cached index."""
+    rows = index["rows"]
+    if not rows or any(row["img"] != f"f{i:07d}.jpg" for i,row in enumerate(rows)):
+        raise ValueError("抽帧索引不完整")
+    last = len(rows)-1
+    count = last//cfg["stride"] + 1 + int(last % cfg["stride"] != 0)
+    names = [r["img"] for r in rows] + [f"sheet{i:03d}.jpg" for i in range((count+19)//20)]
+    if cfg["audio"] is not None:
+        names.append("game.wav")
+    hashes = []
+    for name in names:
+        file = folder/name
+        if file.is_symlink() or not file.is_file() or not file.stat().st_size:
+            raise ValueError(f"缺失或空文件 {name}")
+        hashes.append(digest(file))
+    return key([{k:v for k,v in index.items() if k!="integrity"}, hashes])
+
+
+def verified_chunk(folder, cfg, lo, hi):
+    mark = folder/"index.json"
+    if mark.is_symlink():
+        raise ValueError("不支持索引链接")
+    index = read_json(mark)
+    if (not isinstance(index, dict) or index.get("job")!=key(cfg) or index.get("start")!=lo
+            or index.get("end")!=hi or not index.get("integrity")
+            or index["integrity"]!=chunk_hash(folder, index, cfg)):
+        raise ValueError("旧版分块缺少校验值，或分块内容已变动")
+    return index
+
+
 def main():
     ap = argparse.ArgumentParser(description="按段抽图、生成拼图、音频和回看线索。在同一目录用完全相同的参数可续跑。")
     ap.add_argument("source")
     ap.add_argument("folder",type=Path)
+    ap.add_argument("--repair",action="store_true",help="保留异常分块的副本，按同一设置重扫这些分块")
     ap.add_argument("--start",default="0")
     ap.add_argument("--end")
     ap.add_argument("--audio",type=int,help="游戏声轨从 0 算，-1 关闭")
@@ -167,32 +201,52 @@ def main():
         lo = start + i*a.chunk
         hi = end if i==count-1 else lo+a.chunk
         dest = root / f"part{i:05d}"
-        mark = dest / "index.json"
-        if not dest.exists():
+        result = None
+        state = "扫描"
+        if dest.is_symlink() or dest.resolve() != dest:
+            raise ValueError(f"分块路径异常 {dest}")
+        if dest.exists():
+            if not dest.is_dir():
+                raise ValueError(f"分块路径被占用 {dest}")
+            try:
+                result = verified_chunk(dest, cfg, lo, hi)
+                state = "复用"
+            except (ValueError, OSError, TypeError, KeyError, IndexError) as exc:
+                if not a.repair:
+                    raise ValueError(f"{dest.name} 校验失败。确认工程后加 --repair 重扫异常分块：{exc}") from exc
+                state = "修复"
+        if result is None:
             with tempfile.TemporaryDirectory(dir=root, prefix=".scan-") as tmp:
                 piece = Path(tmp)/"segment"
                 piece.mkdir()
                 rows = scan_chunk(src,piece,lo,hi,cfg)
                 result = dict(job=key(cfg),start=lo,end=hi,rows=rows,leads=leads(rows))
+                result["integrity"] = chunk_hash(piece,result,cfg)
                 write_new(piece/"index.json",result)
+                if state == "修复":
+                    backup = root / f".old-{dest.name}-{uuid.uuid4().hex}"
+                    if dest.resolve() != dest or dest.parent != root or backup.parent != root:
+                        raise ValueError("分块路径发生变化")
+                    dest.rename(backup)
+                    print(f"保留原分块 {backup.name}",flush=True)
                 piece.rename(dest)
-            state = "扫描"
-        else:
-            result = read_json(mark)
-            if (result["job"] != key(cfg) or result["start"]!=lo or result["end"]!=hi or not result["rows"]
-                or not all((dest/r["img"]).is_file() for r in result["rows"])
-                or not (dest/"sheet000.jpg").is_file() or (track>=0 and not (dest/"game.wav").is_file())):
-                raise ValueError(f"分块缓存不完整 {dest}，先检查再换目录")
-            state = "复用"
-        log.append(dict(folder=dest.name, start=lo, end=hi, samples=len(result["rows"]), leads=result["leads"]))
+        log.append(dict(folder=dest.name, start=lo, end=hi, samples=len(result["rows"]),
+                        leads=result["leads"], integrity=result["integrity"]))
         print(f"{i+1}/{count} {state} {stamp(lo)} – {stamp(hi)} ({len(result['rows'])})",flush=True)
     summary = {"source":info["name"],"status":"sampled_only","blocks":log}
-    if (root/"scan.json").exists():
-        if read_json(root/"scan.json")!=summary:
-            raise ValueError("索引与原有摘要不一致")
-    else:
-        write_new(root/"scan.json",summary)
-    context = context_index(root,cfg,info,log,watch)
+    index = root/"scan.json"
+    if index.exists():
+        try:
+            same = read_json(index)==summary
+        except (OSError,ValueError):
+            same = False
+        if not same:
+            if not a.repair:
+                raise ValueError("扫描摘要与分块不一致。核对工程后可加 --repair 重建")
+            preserve_file(index)
+    if not index.exists():
+        write_new(index,summary)
+    context = context_index(root,cfg,info,log,watch,a.repair)
     print(f"低变化区间与局部变化 · {context.name}（仅为复看线索）")
 
 

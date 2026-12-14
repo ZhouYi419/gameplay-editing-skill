@@ -11,7 +11,7 @@ import wave
 
 from bridges import visual, append_sound
 from media import ff, FF_LOCAL, key, main_guard, probe, read_json, stamp, write_new
-from timeline import parse, cue_sheet
+from timeline import parse, cue_sheet, seal_report
 
 
 def digest(path):
@@ -171,7 +171,10 @@ def run(plan, out, cache, codec):
         report["codec"] = codec
         report["sources"] = {k: v["meta"]["id"] for k,v in plan["sources"].items()}
         report["cuts"] = cue_sheet(plan)
-        print(json.dumps({k:v for k,v in report.items() if k not in ("cuts", "sources")}, ensure_ascii=False))
+        if digest(plan["timeline_path"]) != plan["timeline_sha256"]:
+            raise ValueError("渲染期间时间线有变化，请用确定的版本重新渲染，已完成的镜头可复用")
+        seal_report(report, plan)
+        print(json.dumps({k:v for k,v in report.items() if k not in ("cuts", "sources", "shot_keys")}, ensure_ascii=False))
         with temp.open("rb") as src, out.open("xb") as dst:
             shutil.copyfileobj(src, dst, 1024*1024)
         write_new(out.with_suffix(".check.json"), report)

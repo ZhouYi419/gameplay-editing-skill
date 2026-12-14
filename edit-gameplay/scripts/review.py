@@ -4,8 +4,9 @@ import argparse
 import io
 import wave
 from PIL import Image, ImageDraw, ImageFont
-from media import ff, FF_LOCAL, read_json, seconds, stamp, main_guard, probe, write_new
+from media import ff, FF_LOCAL, key, read_json, seconds, stamp, main_guard, probe, write_new
 from render import digest
+from timeline import parse, verify_report
 
 
 def font(size):
@@ -59,13 +60,8 @@ def sheet_frames(movie, batch, fps, w, h):
             for j,idx in enumerate(indices)}
 
 
-def effect_sheets(movie, folder, report, timeline, meta, overrides):
-    """Review the start, middle and end of every risky visual change at native frame positions."""
-    from timeline import parse, cue_sheet
-    plan = parse(timeline, overrides)
-    if (cue_sheet(plan) != report["cuts"] or plan["fps"] != report["fps"]
-        or {k:v["meta"]["id"] for k,v in plan["sources"].items()} != report["sources"]):
-        raise ValueError("时间线与已渲染的剪口表或素材不符")
+def effect_sheets(movie, folder, plan, meta):
+    """Review verified edits at native output frame positions."""
     fps = plan["fps"]
     checks = []
     def add(name, start, end, indices):
@@ -120,6 +116,18 @@ def effect_sheets(movie, folder, report, timeline, meta, overrides):
     print(f"已生成 {len(checks)} 行保护区间与效果抽查图",flush=True)
 
 
+def samples_key(folder):
+    """Bind the review receipt to the actual sheets, cut index and listening reel."""
+    files = [folder/"edges.json",folder/"edges.wav"]
+    if (folder/"effects.json").exists():
+        files.append(folder/"effects.json")
+    for pattern in ("edges-*.jpg","effects-*.jpg"):
+        files.extend(sorted(folder.glob(pattern)))
+    if any(p.is_symlink() or not p.is_file() or p.stat().st_size==0 for p in files):
+        raise ValueError("复查样本缺失或为空")
+    return key([(p.name,digest(p)) for p in files])
+
+
 def main():
     p = argparse.ArgumentParser(description="从成片抽取剪口两侧的画面和带时间索引的原声，检查错帧、桌面、对白与跳切。")
     p.add_argument("movie", type=Path)
@@ -130,8 +138,10 @@ def main():
     a = p.parse_args()
     m = probe(a.movie)
     report = read_json(a.movie.with_suffix(".check.json"))
-    if digest(a.movie) != report["sha256"] or not 0.3 <= a.wing <= 10:
-        raise ValueError("检查报告与成片不符，或单侧试听时长超范围")
+    if not 0.3 <= a.wing <= 10:
+        raise ValueError("单侧试听时长超范围")
+    plan = parse(a.timeline,dict(x.split("=",1) for x in a.source)) if a.timeline else None
+    verify_report(report, digest(a.movie), plan)
     a.folder.mkdir(parents=True, exist_ok=False)
     cuts = report["cuts"]
     total, rate = report["seconds"], report["fps"]
@@ -167,8 +177,12 @@ def main():
             sink.writeframes(bytes(8000))
             print(f"{i+1}/{len(points)}  {stamp(t)}", flush=True)
     write_new(a.folder/"edges.json", index)
-    if a.timeline:
-        effect_sheets(a.movie,a.folder,report,a.timeline,m,dict(x.split("=",1) for x in a.source))
+    if plan is not None:
+        effect_sheets(a.movie,a.folder,plan,m)
+    write_new(a.folder/"review.json", {"movie_sha256":report["sha256"],
+              "record_sha256":report.get("record_sha256"), "timeline_checked":plan is not None,
+              "samples_sha256":samples_key(a.folder),
+              "edges":len(points), "status":"samples_generated_only"})
 
 
 if __name__ == "__main__":
